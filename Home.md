@@ -15,7 +15,7 @@ KrossSync는 DataStore에 영구 `data`를 저장하고 MemoryStore에 임시 `m
 ## 시작하기
 
 1. [영어 소스](https://github.com/NoName-wks/KrossSync/blob/v0.0.2-alpha/source/KrossSync.luau) 또는 [한국어 소스](https://github.com/NoName-wks/KrossSync/blob/v0.0.2-alpha/source/KR/KrossSync_KR.luau)를 서버 전용 ModuleScript로 설치합니다.
-2. [Signal+](https://github.com/AlexanderLindholt/SignalPlus)를 `signal`변수에 `require()`합니다
+2. [Signal+](https://github.com/AlexanderLindholt/SignalPlus)(v3.?.?)(Made by AlexanderLindholt)를 `signal`변수에 `require()`합니다
 3. [튜토리얼](Tutorial)에서 저장소 생성과 키 조회·저장·해제를 확인합니다.
 
 ## 저장 방법 선택
