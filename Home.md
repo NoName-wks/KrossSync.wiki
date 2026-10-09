@@ -8,7 +8,7 @@
 
 [튜토리얼](Tutorial) · [API](API) · [문제 해결](Troubleshooting) · [GitHub 저장소](https://github.com/NoName-wks/KrossSync)
 
-다음 버전 작업 내용은 [v0.0.2-alpha 미리보기](Preview-v0.0.2-alpha)에서 볼 수 있습니다.
+다음 버전 작업 내용은 [v0.0.2 미리보기](Preview-v0.0.2)에서 볼 수 있습니다.
 
 KrossSync는 Roblox의 **DataStore**에 보존할 데이터와 **MemoryStore**에서 빠르게 공유할 임시 상태를 하나의 래퍼로 관리하는 서버 전용 모듈입니다. MemoryStore에 값이 있으면 먼저 사용하고, 없으면 DataStore에서 복구한 뒤 공유 상태를 다시 구성합니다.
 
