@@ -1,6 +1,6 @@
 # 튜토리얼
 
-KrossSync를 Roblox 서버에 설치하고, 플레이어 데이터를 열고 저장한 뒤 해제하는 기본 흐름을 설명합니다.
+KrossSync를 Roblox 서버에 설치하고, 길드 데이터를 열고 저장한 뒤 해제하는 기본 흐름을 설명합니다.
 
 **이 페이지에서**
 
@@ -8,9 +8,10 @@ KrossSync를 Roblox 서버에 설치하고, 플레이어 데이터를 열고 저
 - [설치](#설치)
 - [저장소 만들기](#저장소-만들기)
 - [저장소 준비 기다리기](#저장소-준비-기다리기)
-- [플레이어 수명 주기](#플레이어-수명-주기)
+- [길드 생성과 가입](#길드-생성과-가입)
+- [길드 공지 공유와 해제](#길드-공지-공유와-해제)
 - [데이터 수명 주기](#데이터-수명-주기)
-- [데이터 삭제](#데이터-삭제)
+- [길드 삭제](#길드-삭제)
 - [운영 전 체크리스트](#운영-전-체크리스트)
 
 > [!CAUTION]
@@ -39,27 +40,24 @@ KrossSync를 Roblox 서버에 설치하고, 플레이어 데이터를 열고 저
 local KrossSyncService = require(script.Parent:WaitForChild("KrossSync"))
 
 local DATA_TEMPLATE = {
-    coins = 0,
-    inventory = {
-        items = {},
-    },
+    name = "",
+    ownerUserId = 0,
+    members = {},
 }
 
 local MEMORY_TEMPLATE = {
-    status = "offline",
+    notice = "",
 }
 
-local PlayerStore = KrossSyncService.get(
-    "PlayerData",
+local GuildStore = KrossSyncService.get(
+    "GuildDataV002",
     DATA_TEMPLATE,
     MEMORY_TEMPLATE,
     600
 )
 
-assert(PlayerStore, "PlayerData store already uses different template tables")
-
--- 기본값은 5회입니다. 무한 재시도가 필요할 때만 nil을 사용하세요.
-PlayerStore.MaxRetryTime = 5
+assert(GuildStore, "Guild store already uses different template tables")
+GuildStore.MaxRetryTime = 5
 ```
 
 KrossSync는 `StoreName`별 객체를 캐시합니다. 같은 이름으로 `get`을 다시 호출할 때는 내용만 같은 새 table이 아니라 `DATA_TEMPLATE`과 `MEMORY_TEMPLATE`의 기존 참조를 재사용해야 합니다.
@@ -82,111 +80,104 @@ end
 
 `State.Total`이 `Access`가 되기 전에 일반 `Get`이나 `Save`를 호출하면 `false`가 반환될 수 있습니다.
 
-## 플레이어 수명 주기
+## 길드 생성과 가입
 
-아래 예제는 중복 로드, 부분 로드, 로드 중 이탈과 마지막 해제를 처리합니다.
+같은 길드 ID를 사용하는 서버들은 하나의 키를 공유합니다. 아래는 서버에서 호출하는 저장 예시입니다. 실제 가입 요청의 인증·초대·정원 정책은 서버 게임 코드에서 처리하세요. 예시 사용자 ID는 프로젝트 값으로 바꿉니다.
 
 ```luau
-local Players = game:GetService("Players")
+local guildId = "guild-demo-001"
+local key = `guild:{guildId}`
+local ownerUserId = 123_456
+local memberUserId = 234_567
 
-local profiles: {[Player]: any} = {}
-local loading: {[Player]: boolean} = {}
-
-local function getKey(player: Player): string
-    return `player:{player.UserId}`
-end
-
-local function loadPlayer(player: Player)
-    if profiles[player] ~= nil or loading[player] then
-        return
+local guild = GuildStore:Get(key, false)
+if guild == false or guild.data == nil or guild.memory == nil then
+    if guild ~= false then
+        GuildStore:UnSync(key)
     end
-
-    loading[player] = true
-
-    local key = getKey(player)
-    local profile, status = PlayerStore:Get(key, false)
-
-    loading[player] = nil
-
-    if profile == false or profile.data == nil or profile.memory == nil then
-        if profile ~= false then
-            PlayerStore:UnSync(key)
-        end
-
-        if player.Parent == Players then
-            player:Kick(
-                `Data load failed (Data={tostring(status and status.Data)}, ` ..
-                `Memory={tostring(status and status.Memory)})`
-            )
-        end
-        return
-    end
-
-    if player.Parent ~= Players then
-        PlayerStore:UnSync(key)
-        return
-    end
-
-    if not PlayerStore:SetMemory(key, function(current)
-        current.memory.status = "online"
-        return current
-    end) then
-        PlayerStore:UnSync(key)
-        if player.Parent == Players then
-            player:Kick("Data synchronization failed")
-        end
-        return
-    end
-
-    if player.Parent ~= Players then
-        PlayerStore:UnSync(key)
-        return
-    end
-    profiles[player] = profile
-end
-
-local function releasePlayer(player: Player)
-    local profile = profiles[player]
-    if profile == nil then
-        return
-    end
-
-    profiles[player] = nil
-    local key = getKey(player)
-    if not PlayerStore:SetMemory(key, function(current)
-        current.memory.status = "offline"
-        return current
-    end) then
-        warn(`KrossSync SetMemory failed: {key}`)
-    end
-
-    if not PlayerStore:UnSync(key) then
-        warn(`KrossSync UnSync did not complete: {key}`)
-    end
-end
-
-Players.PlayerAdded:Connect(loadPlayer)
-Players.PlayerRemoving:Connect(releasePlayer)
-
-for _, player in Players:GetPlayers() do
-    task.spawn(loadPlayer, player)
+    error("Guild load failed")
 end
 ```
 
-중요한 변경은 `Set`으로 즉시 영구 저장합니다. 콜백은 전체 래퍼가 아니라 현재 영구 `data`를 받습니다.
+새 길드는 이름·길드장·멤버를 영구 저장합니다. 길드 ID는 생성 요청에서 한 번 정하고 여러 서버가 같은 ID를 재사용해야 합니다.
 
 ```luau
-local profile = profiles[player]
-if profile ~= nil then
-    local dataSaved, memorySaved = PlayerStore:Set(getKey(player), function(current)
-        current.coins += 10
-        return current
+if guild.data.ownerUserId == 0 then
+    local dataSaved, memorySaved = GuildStore:Set(key, function(current)
+        if current and current.ownerUserId ~= 0 then
+            return nil
+        end
+        return {
+            name = "Kross Knights",
+            ownerUserId = ownerUserId,
+            members = {
+                [tostring(ownerUserId)] = "owner",
+            },
+        }
     end)
+
     if not dataSaved then
-        warn("Save result uncertain; inspect current state before retrying")
+        warn("Guild creation failed or was cancelled; check current state")
     elseif not memorySaved then
-        warn("Durable save succeeded; cache publication is pending")
+        warn("Guild created; cache publication is pending")
     end
+end
+```
+
+가입은 최신 영구 멤버 목록에 사용자를 추가합니다. 문자열 UserId를 키로 사용하고 같은 사용자를 다시 추가해도 한 항목만 유지합니다.
+
+```luau
+local dataSaved, memorySaved = GuildStore:Set(key, function(current)
+    if not current or current.ownerUserId == 0 then
+        return nil
+    end
+    local userKey = tostring(memberUserId)
+    if current.members[userKey] == nil then
+        current.members[userKey] = "member"
+    end
+    return current
+end)
+
+if not dataSaved then
+    warn("Guild join result uncertain; check membership before retrying")
+elseif not memorySaved then
+    warn("Member saved; cache publication is pending")
+end
+```
+
+`Set`의 함수 입력은 전체 래퍼가 아니라 현재 영구 `data`입니다. 저장 중 콜백이 반복될 수 있으므로 보상 지급이나 RemoteEvent 발송은 콜백 안에서 하지 마세요. `guild`는 처음 조회한 스냅샷이므로 이후 멤버 판정에 그대로 재사용하지 마세요.
+
+## 길드 공지 공유와 해제
+
+여기서 공지는 임시 공유 상태입니다. 만료 뒤에도 유지해야 하는 공지는 `data`에 넣고 `Set`으로 저장하세요.
+
+```luau
+local shared = GuildStore:SetMemory(key, function(current)
+    current.memory.notice = "길드 레이드는 20시에 시작합니다."
+    return current
+end)
+
+if not shared then
+    warn("Guild notice publication failed")
+end
+```
+
+다른 서버는 같은 키를 `Get`으로 열고 자동 조회가 발견한 변경을 받아 UI를 갱신할 수 있습니다. 아래 신호 연결은 StoreName별로 한 번만 등록하세요.
+
+```luau
+GuildStore.OnNewData:Connect(function(latest)
+    print("Guild:", latest.data.name)
+    print("Notice:", latest.memory.notice)
+end)
+```
+
+신호는 변경된 키를 전달하지 않으므로 이 예시는 해당 저장소에서 한 길드만 구독한다고 가정합니다. 중간 공지는 생략될 수 있습니다.
+
+서버에서 해당 길드를 사용하는 모든 작업을 끝낸 뒤 한 번 해제합니다. 같은 서버의 여러 플레이어가 길드를 공유하면 한 플레이어가 나갈 때마다 해제하지 마세요.
+
+```luau
+if not GuildStore:UnSync(key) then
+    warn("Guild synchronization did not close")
 end
 ```
 
@@ -240,14 +231,14 @@ Remove
 60초 조건은 `Save()` 호출 시에만 검사됩니다. 활성 키는 기본 15초 간격으로 MemoryStore를 확인하고 `data` 또는 `memory` 변경을 발견하면 `OnNewData`에 전체 래퍼를 전달합니다. 중간 변경은 생략될 수 있습니다. 키별 300초 간격의 공유 검증 예약으로 영구 값·삭제 표식도 확인하지만 정확한 복구 시간은 보장하지 않습니다.
 
 > [!IMPORTANT]
-> `onlineServers`는 배타적 세션 락이 아닙니다. 오래된 `SaveData` 래퍼는 거부되며 자동 병합하지 않습니다. 실패한 증가·지급을 새 호출로 즉시 반복하지 마세요. `profiles`의 오래된 래퍼를 수정해 다시 저장하기보다 함수형 갱신을 사용하세요.
+> `onlineServers`는 배타적 세션 락이 아닙니다. 오래된 `SaveData` 래퍼는 거부되며 자동 병합하지 않습니다. 실패한 증가·지급을 새 호출로 즉시 반복하지 마세요. 처음 조회한 길드의 오래된 래퍼를 수정해 다시 저장하기보다 함수형 갱신을 사용하세요.
 
-## 데이터 삭제
+## 길드 삭제
 
-영구 삭제에는 `Remove`를 사용합니다. DataStore에 만료되지 않는 삭제 표식을 먼저 기록한 뒤 MemoryStore에도 표식을 게시합니다.
+길드 해산이 서버에서 승인되고 새 가입·저장 작업을 멈춘 뒤 `Remove`를 사용합니다. DataStore에 만료되지 않는 삭제 표식을 먼저 기록한 뒤 MemoryStore에도 표식을 게시합니다.
 
 ```luau
-local dataRemoved, memoryRemoved = PlayerStore:Remove(key)
+local dataRemoved, memoryRemoved = GuildStore:Remove(key)
 
 if not dataRemoved then
     warn(`Durable removal did not complete: {key}`)

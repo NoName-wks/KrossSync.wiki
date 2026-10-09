@@ -19,9 +19,17 @@
 
 ### 중요한 값을 영구 저장하고 공유하기
 
+아래 길드 가입·공지 예시는 [튜토리얼의 `GuildStore`, `key`, `memberUserId`](Tutorial#길드-생성과-가입)를 사용합니다.
+
 ```luau
-local dataSaved, memorySaved = sync:Set(key, function(current)
-    current.coins += amount
+local dataSaved, memorySaved = GuildStore:Set(key, function(current)
+    if not current or current.ownerUserId == 0 then
+        return nil
+    end
+    local userKey = tostring(memberUserId)
+    if current.members[userKey] == nil then
+        current.members[userKey] = "member"
+    end
     return current
 end)
 
@@ -41,8 +49,8 @@ end
 ### 임시 상태만 공유하기
 
 ```luau
-local delivered = sync:SetMemory(key, function(current)
-    current.memory.status = "ready"
+local delivered = GuildStore:SetMemory(key, function(current)
+    current.memory.notice = "길드 레이드는 20시에 시작합니다."
     return current
 end)
 
@@ -57,7 +65,7 @@ end
 ### 삭제하기
 
 ```luau
-local dataRemoved, memoryRemoved = sync:Remove(key)
+local dataRemoved, memoryRemoved = GuildStore:Remove(key)
 if dataRemoved and memoryRemoved then
     -- 두 저장소에 삭제 상태가 반영됐습니다.
 end
