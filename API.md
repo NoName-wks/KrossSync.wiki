@@ -1,6 +1,6 @@
 # API 레퍼런스
 
-현재 공개된 [`v0.0.1-alpha`](https://github.com/NoName-wks/KrossSync/releases/tag/v0.0.1-alpha) 소스를 기준으로 합니다.
+v0.0.2의 공개 태그 [`v0.0.2-alpha`](https://github.com/NoName-wks/KrossSync/releases/tag/v0.0.2-alpha) 소스를 기준으로 합니다.
 
 > [!NOTE]
 > 메서드 이름에 `Async`가 없어도 DataStore·MemoryStore I/O와 백오프 재시도 중 yield할 수 있습니다.
@@ -32,10 +32,12 @@ type Data<MemoryTemplate, DataTemplate> = {
     memory: MemoryTemplate,
     data: DataTemplate,
     onlineServers: { string },
+    dataRevision: number?,
+    dataSequence: number?,
 }
 ```
 
-DataStore에는 `data`만 저장되고 MemoryStore에는 전체 래퍼가 저장됩니다. `lastUpdate`는 최근 MemoryStore 동기화 시각이며, `dataCreateTime`은 최근 DataStore 저장 시각입니다.
+DataStore의 일반 값에는 `data`만 저장되고 MemoryStore에는 전체 래퍼가 저장됩니다. `dataRevision`은 기준 영구 버전, `dataSequence`는 해당 버전 이후 공유 `data`의 변경 순서입니다. 저장소 메타데이터와 `__krossSync`로 시작하는 내부 필드는 직접 수정하지 마세요. 삭제된 영구 키에는 삭제 표식이 남습니다.
 
 ## KrossSyncService
 
@@ -103,8 +105,8 @@ KrossSyncService.IsCritical = {
 | `LastData` | `{[string]: Data}` | 키별 로컬 래퍼 캐시입니다. |
 | `RemovedKeys` | `{[string]: number}` | 로컬에서 확인한 tombstone 만료 시각입니다. |
 | `PendingDataSave` | `{[string]: boolean}` | 백그라운드 DataStore 저장 재시도 상태입니다. |
-| `PendingRemovalCleanup` | `{[string]: boolean}` | 백그라운드 삭제 정리 상태입니다. |
-| `PendingRemovalVerification` | `{[string]: boolean}` | 저장 후 tombstone 재확인 상태입니다. |
+| `PendingMemoryPublish` | `{[string]: {revision: number}}` | 확정된 영구 버전의 공유 캐시 재게시 상태입니다. |
+| `PendingMemoryRemoval` | `{[string]: table}` | 공유 삭제 표식 재게시 상태입니다. |
 | `IsGetting` | `{[string]: boolean}` | 키별 읽기 진행 상태입니다. |
 | `IsSaving` | `{[string]: boolean}` | 키별 쓰기 진행 상태입니다. |
 | `DataTemplate` | `table` | 영구 데이터 기본 템플릿입니다. |
@@ -134,7 +136,7 @@ KrossSync:GetData(key: string, force: boolean)
     -> Data | nil | false
 ```
 
-DataStore의 raw data를 읽고 템플릿과 조정한 뒤 래퍼로 결합합니다. 삭제된 키의 부활을 막기 위해 DataStore 접근 뒤 MemoryStore tombstone도 확인합니다. 로컬 캐시를 갱신하고 MemoryStore를 복구할 수 있으므로 순수 읽기 함수가 아닙니다.
+DataStore의 raw data와 영구 버전을 읽고 삭제 표식을 확인한 뒤 공유 래퍼와 결합합니다. 키가 없으면 `nil`, 삭제 상태나 요청·동기화 실패면 `false`를 반환합니다. 더 최신인 MemoryStore의 미저장 변경을 보존할 수 있으므로 반환된 `data`가 반드시 영구 값과 동일하지는 않습니다. 캐시 갱신과 MemoryStore 복구도 수행할 수 있습니다.
 
 ### `GetMemory()`
 
@@ -146,6 +148,36 @@ KrossSync:GetMemory(key: string, force: boolean)
 MemoryStore의 전체 래퍼를 읽습니다. 현재 `game.JobId`가 없거나 서버 목록 정규화가 필요하면 `UpdateAsync`로 최신 값을 다시 읽어 현재 서버를 한 번만 등록합니다. 활성 tombstone을 발견하면 로컬 캐시를 폐기하고 `false`를 반환합니다.
 
 ## 저장
+
+### `Set()`
+
+```luau
+KrossSync:Set(
+    key: string,
+    update: Data | ((old: DataTemplate?) -> DataTemplate?),
+    expiration: number?,
+    force: boolean?
+) -> (dataSaved: boolean, memorySaved: boolean)
+```
+
+DataStore에 `UpdateAsync`로 먼저 저장한 뒤 확정된 버전을 MemoryStore에 게시합니다. 테이블 입력은 전체 래퍼의 `.data`를 저장하며 함수 입력은 기존 영구 `data`를 받습니다.
+
+`(true, false)`면 영구 저장은 완료됐지만 공유 캐시 게시가 남았습니다. 5초 간격으로 재전달을 시도하며 재시도 기간은 `expiration` 또는 `ExpirationTime`입니다. 서버 종료 시 작업이 중단될 수 있습니다. 더 새 버전은 덮어쓰지 않으며 `UnSync` 이후 재전달은 키를 다시 구독하지 않습니다.
+
+`(false, false)`는 요청 실패, 삭제, 오래된 래퍼, 동시 쓰기 충돌, 로컬 잠금 등을 포함합니다. 실패 응답만으로 미반영을 단정하지 마세요. 비멱등 변경을 새 호출로 즉시 반복하면 중복 적용될 수 있습니다.
+
+### `SetMemory()`
+
+```luau
+KrossSync:SetMemory(
+    key: string,
+    update: Data | ((old: Data?) -> Data?),
+    expiration: number?,
+    force: boolean?
+) -> boolean
+```
+
+`SaveMemory`와 같은 전체 래퍼 입력으로 공유 캐시를 갱신합니다. 일반 갱신은 DataStore를 읽지 않지만 공유 항목이 누락되면 영구 상태와 삭제 여부를 확인해 복구합니다. `true`는 MemoryStore 쓰기 성공이며 영구 저장이나 모든 서버의 수신 완료를 뜻하지 않습니다. `false`이면 상태를 확인한 뒤 재시도 여부를 결정하세요.
 
 ### `Save()`
 
@@ -171,10 +203,10 @@ KrossSync:SaveData(
     key: string,
     data: Data | ((old: DataTemplate?) -> DataTemplate?),
     force: boolean
-) -> boolean
+) -> boolean, ("stale" | "uncertain")?
 ```
 
-table 입력은 `.data`가 있는 전체 래퍼여야 하며 내부적으로 raw `data`만 DataStore에 `SetAsync`합니다. 함수 입력은 `UpdateAsync`의 기존 raw DataStore 값을 받고, `nil`을 반환하면 쓰기를 취소합니다. 삭제와 쓰기가 교차해 키가 되살아나는 일을 줄이기 위해 쓰기 전후로 MemoryStore tombstone을 확인합니다.
+테이블·함수 입력 모두 `UpdateAsync`를 사용합니다. 테이블 입력은 전체 래퍼의 `.data`와 저장 순서를 확인하며 오래된 스냅샷은 `(false, "stale")`을 반환합니다. 함수 입력은 기존 raw DataStore 값을 받고 `nil`을 반환하면 취소합니다. 함수형 재시도 중 다른 영구 쓰기와 충돌하면 `(false, "uncertain")`을 반환할 수 있습니다. 삭제 표식은 같은 영구 키의 갱신 콜백에서 확인합니다. MemoryStore에는 자동 게시하지 않으므로 영구 저장 후 공유까지 필요하면 `Set`을 사용하세요.
 
 ### `SaveMemory()`
 
@@ -189,19 +221,19 @@ KrossSync:SaveMemory(
 
 MemoryStore에는 전체 래퍼를 저장하며 table·함수 입력 모두 `UpdateAsync`를 사용합니다. table 입력은 깊은 복사 후 최신 `onlineServers` 목록과 병합되고, 함수 입력은 최신 전체 래퍼를 받습니다. 활성 tombstone은 일반 저장으로 덮어쓸 수 없습니다.
 
-`onlineServers`는 배타적 세션 락을 제공하지 않습니다. 여러 서버가 같은 영구 데이터를 동시에 수정하는 경우에는 table 기반 `SaveData`의 마지막 쓰기가 이전 값을 덮을 수 있습니다.
+공유 `data`가 바뀌면 변경 순서를 증가시키며 오래된 테이블 입력은 거부합니다. 함수형 콜백의 외부 부작용은 피하세요. 요청별 작업 식별자는 한 호출의 내부 재시도를 보호하며 새 호출까지 중복 적용을 막는 것은 아닙니다.
 
 ## 삭제
 
 ### `Remove()`
 
 ```luau
-KrossSync:Remove(key: string) -> (dataRemoved: boolean, removalMarked: boolean)
+KrossSync:Remove(key: string) -> (dataRemoved: boolean, memoryRemoved: boolean)
 ```
 
-권장 영구 삭제 메서드입니다. MemoryStore에 공유 tombstone을 먼저 기록해 일반 읽기·쓰기를 차단하고 로컬 캐시를 폐기한 뒤 DataStore 값을 삭제합니다. tombstone TTL은 `ExpirationTime`과 60초 중 큰 값입니다.
+DataStore에 만료되지 않는 삭제 표식을 먼저 확정한 뒤 MemoryStore에도 표식을 게시합니다. 공유 표식 TTL은 `ExpirationTime`과 60초 중 큰 값입니다. 영구 표식 때문에 일반 `Get`·`Set`으로 삭제된 키를 재생성하지 않습니다. `data.__krossSyncRemoved`는 내부 예약 필드입니다.
 
-첫 번째 반환값은 즉시 DataStore 삭제 성공 여부이고, 두 번째 반환값은 공유 tombstone 기록 성공 여부입니다. `(false, true)`이면 tombstone이 유효한 동안 5초 간격의 백그라운드 정리를 계속합니다. 같은 키가 로컬에서 읽기·쓰기 중이면 `(false, false)`를 반환합니다.
+첫 반환값은 영구 표식 기록, 두 번째는 공유 표식 기록 성공 여부입니다. `(true, false)`면 5초 간격으로 공유 표식을 재게시하며 재시도 기간은 공유 표식 TTL입니다. 같은 키가 로컬에서 읽기·쓰기 중이거나 영구 표식 기록이 실패하면 `(false, false)`를 반환합니다.
 
 ### `RemoveData()`
 
@@ -209,7 +241,7 @@ KrossSync:Remove(key: string) -> (dataRemoved: boolean, removalMarked: boolean)
 KrossSync:RemoveData(key: string) -> boolean
 ```
 
-DataStore 값만 즉시 삭제하는 저수준 메서드입니다. tombstone을 만들지 않으므로 다른 서버가 아직 동기화 중이면 마지막 `UnSync`에서 데이터가 다시 저장될 수 있습니다. 일반적인 영구 삭제에는 `Remove`를 사용하세요.
+DataStore에 영구 삭제 표식을 남기고 로컬 캐시를 정리합니다. MemoryStore에 즉시 게시하지는 않습니다. 일반 영구 삭제에는 `Remove`를 사용하세요.
 
 ### `RemoveMemory()`
 
@@ -260,7 +292,7 @@ KrossSync.OnSavingToggle:Connect(function(isSaving)
 end)
 ```
 
-`OnNewData`는 자동 조회에서 다른 `memory` 필드 값이 감지되었을 때 발생합니다. 세 신호 모두 변경된 `key`를 전달하지 않습니다.
+`OnNewData`는 자동 조회에서 `data` 또는 `memory`의 차이를 발견했을 때 발생합니다. 중간 쓰기마다 발생하는 이벤트가 아니며 삭제 전용 신호도 없습니다. 세 신호 모두 변경된 `key`를 전달하지 않습니다.
 
 > [!WARNING]
 > `RemoveData`와 `RemoveMemory`는 다른 저장 계층과 동기화하지 않는 저수준 API입니다. 사용자 데이터의 영구 삭제에는 `Remove`를 우선 사용하세요.

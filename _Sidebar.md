@@ -10,9 +10,10 @@
 - [API Reference](API)
 - [Troubleshooting](Troubleshooting)
 
-### 다음 버전
+### 릴리즈
 
-- [v0.0.2 미리보기](Preview-v0.0.2)
+- [v0.0.2 변경점](Preview-v0.0.2)
+- [v0.0.2 다운로드](https://github.com/NoName-wks/KrossSync/releases/tag/v0.0.2-alpha)
 
 ---
 
