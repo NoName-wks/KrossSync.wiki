@@ -16,7 +16,7 @@ v0.0.2의 공개 태그 [v0.0.2-alpha](https://github.com/NoName-wks/KrossSync/r
 
 ## Signal 모듈을 찾지 못함
 
-Signal+를 `ReplicatedStorage.scr.Library.Signal`에 배치하거나 소스의 `require` 경로를 맞추세요.
+[Signal+](https://github.com/AlexanderLindholt/SignalPlus)를 `ReplicatedStorage.scr.Library.Signal`에 배치하거나 소스의 `require` 경로를 맞추세요.
 
 ## 저장소 접근 오류 또는 준비 지연
 
