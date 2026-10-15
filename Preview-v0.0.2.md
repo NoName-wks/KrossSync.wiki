@@ -34,7 +34,7 @@ local dataSaved, memorySaved = GuildStore:Set(key, function(current)
 end)
 
 if not dataSaved then
-    -- 결과가 불확실할 수 있습니다. 최신 영구 값을 확인하세요.
+    -- 결과가 불확실할 수 있습니다. 같은 변경을 즉시 반복하지 마세요.
     return
 end
 
@@ -44,7 +44,9 @@ if not memorySaved then
 end
 ```
 
-함수 입력은 현재 DataStore의 `data`를 받습니다. 함수는 저장소 충돌 처리 중 여러 번 실행될 수 있으므로 외부 상태를 바꾸지 않아야 합니다. `dataSaved=false`라면 쓰기가 이미 반영됐는지 불확실할 수 있습니다. `+1` 같은 변경을 곧바로 새 호출로 반복하지 말고 `GetData(key)`로 최신 영구 상태를 확인하세요. `GetData`의 래퍼는 더 새로운 MemoryStore의 미저장 변경을 보존할 수 있으므로 반환된 `data`가 언제나 영구 값과 동일한 것은 아닙니다.
+함수 입력은 현재 DataStore의 `data`를 받습니다. 함수는 저장소 충돌 처리 중 여러 번 실행될 수 있으므로 외부 상태를 바꾸지 않아야 합니다. `dataSaved=false`라면 쓰기가 이미 반영됐는지 불확실할 수 있습니다. `GetData(key)`는 더 새로운 MemoryStore의 미저장 변경을 반환 래퍼에 보존할 수 있으므로, 그 값만으로 특정 요청의 영구 반영 여부를 확정할 수 없습니다.
+
+길드 가입 예시처럼 이미 등록된 멤버를 다시 추가해도 결과가 같도록 작성하세요. `+1`이나 재화 지급처럼 반복하면 효과가 누적되는 변경을 새 호출로 즉시 재시도하지 마세요. 안전한 재시도가 필요하면 호출 코드가 고유 요청 ID와 처리 결과를 영구 `data`에 함께 기록하고 같은 ID의 중복 적용을 막아야 합니다.
 
 ### 임시 상태만 공유하기
 
@@ -76,7 +78,7 @@ end
 ## 기존 API와 주의할 점
 
 - `KrossSyncService.get(StoreName, DataTemplate, MemoryTemplate, NormalExpirationTime?)`의 기본 만료 시간은 600초이며, `MaxRetryTime` 기본값은 5회입니다.
-- `Get`은 MemoryStore를 우선 조회하고, 없으면 DataStore를 확인해 복구합니다. `GetData`는 영구 저장소를 읽지만 반환 래퍼에 최신 공유 임시 필드를 보존할 수 있습니다.
+- `Get`은 MemoryStore를 우선 조회하고 없으면 DataStore를 확인해 복구합니다. 두 저장소에 키가 없으면 템플릿 `data`를 영구 저장한 뒤 공유 래퍼를 만듭니다. `GetData`의 반환 래퍼에는 MemoryStore의 미저장 `data` 변경도 보존될 수 있습니다.
 - `Save`는 MemoryStore를 갱신하고 마지막 영구 저장 시점에서 60초가 지난 **호출 시점**에 DataStore도 저장합니다. `true`만으로 영구 저장 완료를 판단하지 마세요.
 - 오래된 래퍼를 넘긴 `SaveData`는 `(false, "stale")`, 함수형 저장이 다른 영구 쓰기와 충돌하면 `(false, "uncertain")`을 반환할 수 있습니다. 자동 병합은 하지 않습니다.
 - 마지막 서버의 `UnSync`는 최신 `data`의 영구 저장을 시도합니다. `onlineServers`는 사용 서버 목록이며 배타적 잠금이 아닙니다.

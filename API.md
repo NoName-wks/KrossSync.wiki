@@ -123,7 +123,7 @@ KrossSync:Get(key: string, force: boolean)
     -> Data | false, { Data: boolean, Memory: boolean }?
 ```
 
-MemoryStore를 먼저 조회합니다. 값이 없으면 DataStore에서 복구하고, 두 저장소 모두 비어 있으면 템플릿으로 새 키를 만듭니다. 이 메서드는 읽기뿐 아니라 저장소 생성과 MemoryStore 복구도 수행할 수 있습니다.
+MemoryStore를 먼저 조회합니다. 값이 없으면 DataStore에서 복구하고 두 저장소에 키가 없으면 템플릿 `data`를 `SaveData`로 영구 저장한 뒤 MemoryStore에 전체 래퍼를 만듭니다. 신규 키 조회도 영구 쓰기 요청을 소비하므로 존재 확인만 하는 순수 조회로 취급하지 마세요.
 
 두 저장 계층 중 하나만 성공하면 `data` 또는 `memory`가 `nil`인 부분 래퍼와 상태 table을 반환할 수 있습니다.
 
@@ -137,6 +137,8 @@ KrossSync:GetData(key: string, force: boolean)
 ```
 
 DataStore의 raw data와 영구 버전을 읽고 삭제 표식을 확인한 뒤 공유 래퍼와 결합합니다. 키가 없으면 `nil`, 삭제 상태나 요청·동기화 실패면 `false`를 반환합니다. 더 최신인 MemoryStore의 미저장 변경을 보존할 수 있으므로 반환된 `data`가 반드시 영구 값과 동일하지는 않습니다. 캐시 갱신과 MemoryStore 복구도 수행할 수 있습니다.
+
+반환값만으로 특정 쓰기 요청의 영구 반영 여부를 확정할 수 없습니다. 실패한 증가·지급의 새 호출 재시도를 결정하는 증거로 사용하지 마세요. 안전한 재시도가 필요하면 호출 코드가 고유 요청 ID와 처리 결과를 영구 `data`에 함께 기록하고 같은 ID의 중복 적용을 막아야 합니다.
 
 ### `GetMemory()`
 

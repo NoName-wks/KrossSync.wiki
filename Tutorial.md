@@ -99,6 +99,8 @@ if guild == false or guild.data == nil or guild.memory == nil then
 end
 ```
 
+`Get`은 두 저장소에 키가 없으면 템플릿 `data`를 DataStore에 먼저 저장하고 공유 래퍼를 만듭니다. 존재 확인만 하는 순수 조회로 취급하지 마세요.
+
 새 길드는 이름·길드장·멤버를 영구 저장합니다. 길드 ID는 생성 요청에서 한 번 정하고 여러 서버가 같은 ID를 재사용해야 합니다.
 
 ```luau
@@ -202,7 +204,7 @@ Get
  ├─ MemoryStore hit → 현재 JobId 등록 → 래퍼 반환
  └─ MemoryStore miss
      ├─ DataStore hit → MemoryStore 복구 → 래퍼 반환
-     └─ DataStore miss → 템플릿으로 공유 래퍼 생성
+     └─ DataStore miss → 템플릿 data 영구 저장 → 공유 래퍼 생성
 
 Set
  ├─ DataStore에 data와 버전 확정
