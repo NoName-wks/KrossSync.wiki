@@ -1,19 +1,26 @@
-## KrossSync
+## KrossSync v0.0.3
 
-### 시작하기
+[언어 선택 / Language](Home)
 
-- [Home](Home)
-- [Tutorial](Tutorial)
+### 한국어
 
-### 참조
+- [홈](Home-KO)
+- [길드 튜토리얼](Tutorial-KO)
+- [API 레퍼런스](API-KO)
+- [문제 해결](Troubleshooting-KO)
+- [v0.0.3 변경점](Changes-KO)
 
-- [API Reference](API)
-- [Troubleshooting](Troubleshooting)
+### English
 
-### 릴리즈
+- [Home](Home-EN)
+- [Guild tutorial](Tutorial-EN)
+- [API reference](API-EN)
+- [Troubleshooting](Troubleshooting-EN)
+- [v0.0.3 changes](Changes-EN)
 
-- [v0.0.2 변경점](Preview-v0.0.2)
-- [v0.0.2 다운로드](https://github.com/NoName-wks/KrossSync/releases/tag/v0.0.2-alpha)
+### 이전 버전 / Previous versions
+
+- [v0.0.2](Preview-v0.0.2)
 
 ---
 
